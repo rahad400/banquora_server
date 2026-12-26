@@ -1,13 +1,51 @@
-// This file starts the BANQUORA Express server and connects all routes.
-// Endpoints: GET / (health check), and mounts all /api/* routes.
-// Also sets up CORS (http://localhost:3000 + Vercel domain, credentials: true).
+// This file starts the BANQUORA Express server and sets up middleware.
+// Endpoints: GET / (health check)
 
-/*
-Easy Logic Example (Step by Step):
-// Step 1: Load environment variables from .env
-// Step 2: Create Express app and add middleware (cors, express.json)
-// Step 3: Connect to MongoDB database ("banquora")
-// Step 4: Add health check route -> GET / returns { success: true, message: "BANQUORA server is running" }
-// Step 5: Connect all route files (/api/packages, /api/bookings, etc.)
-// Step 6: Start server on PORT from .env
-*/
+// Step 1: Load environment variables from .env file
+import "dotenv/config";
+
+// Step 2: Import required packages and helpers
+import express from "express";
+import cors from "cors";
+import { sendSuccess, sendError } from "./utils/sendResponse.js";
+
+// Step 3: Create the Express app
+const app = express();
+
+// Step 4: Set up CORS (allow localhost:3000 and Vercel frontend with credentials)
+const allowedOrigins = ["http://localhost:3000"];
+
+if (process.env.CLIENT_URL) {
+  allowedOrigins.push(process.env.CLIENT_URL);
+}
+
+app.use(
+  cors({
+    origin: allowedOrigins,
+    credentials: true,
+  })
+);
+
+// Step 5: Allow Express to read JSON request bodies
+app.use(express.json());
+
+// Step 6: Health check route (GET /)
+app.get("/", async (req, res) => {
+  try {
+    const serverInfo = {
+      message: "BANQUORA server is running",
+      status: "ok",
+    };
+
+    return sendSuccess(res, serverInfo, 200);
+  } catch (error) {
+    return sendError(res, "Server health check failed", 500);
+  }
+});
+
+// Step 7: Start the server on PORT from .env (or 5000 by default)
+const serverPort = process.env.PORT || 8000;
+
+app.listen(serverPort, () => {
+  console.log("BANQUORA server is running on port " + serverPort);
+});
