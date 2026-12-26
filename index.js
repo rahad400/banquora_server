@@ -7,6 +7,7 @@ import "dotenv/config";
 // Step 2: Import required packages and helpers
 import express from "express";
 import cors from "cors";
+import { connectDatabase } from "./db.js";
 import { sendSuccess, sendError } from "./utils/sendResponse.js";
 
 // Step 3: Create the Express app
@@ -43,9 +44,20 @@ app.get("/", async (req, res) => {
   }
 });
 
-// Step 7: Start the server on PORT from .env (or 5000 by default)
+// Step 7: Connect to MongoDB first, then start the server
 const serverPort = process.env.PORT || 8000;
 
-app.listen(serverPort, () => {
-  console.log("BANQUORA server is running on port " + serverPort);
-});
+async function startServer() {
+  try {
+    await connectDatabase();
+
+    app.listen(serverPort, () => {
+      console.log("BANQUORA server is running on port " + serverPort);
+    });
+  } catch (error) {
+    console.error("Server failed to start:", error.message);
+    process.exit(1);
+  }
+}
+
+startServer();
