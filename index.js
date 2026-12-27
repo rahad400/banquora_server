@@ -13,6 +13,7 @@ import usersRouter from "./routes/users.js";
 import servicesRouter from "./routes/services.js";
 import bookingsRouter from "./routes/bookings.js";
 import categoriesRouter from "./routes/categories.js";
+import reviewsRouter from "./routes/reviews.js";
 
 // Step 3: Create the Express app
 const app = express();
@@ -53,6 +54,7 @@ app.use("/api/users", usersRouter);
 app.use("/api/services", servicesRouter);
 app.use("/api/bookings", bookingsRouter);
 app.use("/api/categories", categoriesRouter);
+app.use("/api/reviews", reviewsRouter);
 
 // Step 7: Connect to MongoDB first, then start the server
 const serverPort = process.env.PORT || 8000;
