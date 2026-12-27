@@ -47,6 +47,7 @@ built for a worldwide audience with USD pricing.
 - `routes/reviews.js` — customer reviews
 - `routes/admin.js` — admin stats, users, bookings, transactions
 - `routes/ai.js` — AI catering assistant
+- `routes/dashboard.js` — customer/manager dashboard stats and profile
 - `middleware/checkLogin.js` — verifies the JWT token
 - `middleware/checkRole.js` — allows only the given roles
 - `utils/sendResponse.js` — consistent success/error JSON responses
@@ -117,6 +118,9 @@ Authorization: Bearer <token>
 | GET | `/api/admin/bookings` | Admin | All bookings with filters |
 | GET | `/api/admin/transactions` | Admin | All payment records |
 | POST | `/api/ai/chat` | Public | AI assistant package recommendations |
+| GET | `/api/dashboard/customer` | Customer | Customer stats and recent bookings |
+| GET | `/api/dashboard/manager` | Manager | Manager stats and monthly revenue |
+| GET / PATCH | `/api/dashboard/profile` | Login | View and update own profile |
 
 ## Business Rules
 
