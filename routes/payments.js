@@ -124,7 +124,7 @@ paymentsRouter.post(
         },
         success_url:
           clientUrl +
-          "/dashboard/customer/payments?session_id={CHECKOUT_SESSION_ID}",
+          "/dashboard/customer/payments/success?session_id={CHECKOUT_SESSION_ID}",
         cancel_url: clientUrl + "/dashboard/customer/bookings",
       });
 
@@ -217,12 +217,23 @@ paymentsRouter.post("/verify", checkLogin, checkRole(["customer"]), async (req, 
       return sendError(res, "Payment amount does not match the booking.", 400);
     }
 
+    // Success page-e dekhanor details (customer name, BK, package, total, email)
+    const receipt = {
+      bookingId: bookingId,
+      bookingCode: booking.bookingId || "",
+      packageName: booking.serviceName || "BANQUORA Catering",
+      customerName: booking.customerName || req.user.name || "BANQUORA Customer",
+      customerEmail: booking.customerEmail || req.user.email,
+      paymentStatus: "Paid",
+      amount: booking.totalAmount,
+      transactionId: sessionId,
+    };
+
     // Already verified before? Return success, change nothing twice.
     if (booking.paymentStatus === "Paid") {
       return sendSuccess(res, {
         message: "Payment already verified.",
-        bookingId: bookingId,
-        paymentStatus: "Paid",
+        ...receipt,
       });
     }
 
@@ -252,10 +263,7 @@ paymentsRouter.post("/verify", checkLogin, checkRole(["customer"]), async (req, 
 
     return sendSuccess(res, {
       message: "Payment verified successfully.",
-      bookingId: bookingId,
-      paymentStatus: "Paid",
-      amount: booking.totalAmount,
-      transactionId: sessionId,
+      ...receipt,
     });
   } catch (error) {
     console.error("Verify payment error:", error);
