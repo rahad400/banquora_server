@@ -200,6 +200,8 @@ servicesRouter.post(
         imageUrl: imageUrl ? imageUrl.trim() : "",
         description: description ? description.trim() : "",
         isAvailable: isAvailable !== undefined ? Boolean(isAvailable) : true,
+        managerId: req.user.userId,
+        managerEmail: req.user.email,
         createdAt: new Date(),
       };
 

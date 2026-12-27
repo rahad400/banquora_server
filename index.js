@@ -11,6 +11,7 @@ import { connectDatabase } from "./db.js";
 import { sendSuccess, sendError } from "./utils/sendResponse.js";
 import usersRouter from "./routes/users.js";
 import servicesRouter from "./routes/services.js";
+import bookingsRouter from "./routes/bookings.js";
 
 // Step 3: Create the Express app
 const app = express();
@@ -49,6 +50,7 @@ app.get("/", async (req, res) => {
 // Step 7: Connect route files
 app.use("/api/users", usersRouter);
 app.use("/api/services", servicesRouter);
+app.use("/api/bookings", bookingsRouter);
 
 // Step 7: Connect to MongoDB first, then start the server
 const serverPort = process.env.PORT || 8000;
