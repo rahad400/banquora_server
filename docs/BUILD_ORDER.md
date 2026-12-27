@@ -15,7 +15,7 @@ Before coding each step, we will review a 3–5 step plan first.
 | **Commit 4** | User register, login, JWT token creation, and `checkLogin` + `checkRole` middleware | `routes/users.js`, `middleware/checkLogin.js`, `middleware/checkRole.js` |
 | **Commit 5** | User profile read & update (`GET /api/users/profile`, `PATCH /api/users/profile`) | `routes/users.js` |
 | **Commit 6** | Categories CRUD (`GET`, `POST`, `DELETE /api/categories`) | `routes/categories.js` |
-| **Commit 7** | Packages CRUD + price tier filter (`12/20/32/45`, filter `10-50`) | `routes/packages.js` |
+| **Commit 7** | Services CRUD + price tier filter (`12/20/32/45`, filter `10-50`) | `routes/services.js` |
 | **Commit 8** | Bookings create (`BK-xxxx`, server total = `pricePerPerson * totalGuests`) & list | `routes/bookings.js` |
 | **Commit 9** | Booking status flow (`Pending` -> `Confirmed` -> `Preparation` -> `In Progress` -> `Completed`) & cancel only while `Pending` | `routes/bookings.js` |
 | **Commit 10** | Stripe payments (ONLY after `Completed`, no advance/partial/manual paid) | `routes/payments.js` |

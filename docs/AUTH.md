@@ -38,8 +38,8 @@ Before a protected route runs, `checkLogin` checks if the user has a valid pass:
 ## 3. How `middleware/checkRole.js` Works
 
 BANQUORA has **3 roles**:
-- **`customer`** — Browse packages, create bookings, cancel while `Pending`, pay after `Completed`, write reviews.
-- **`manager`** — Manage packages, view all bookings, move booking status (`Pending` -> `Confirmed` -> `Preparation` -> `In Progress` -> `Completed`).
+- **`customer`** — Browse services, create bookings, cancel while `Pending`, pay after `Completed`, write reviews.
+- **`manager`** — Manage services, view all bookings, move booking status (`Pending` -> `Confirmed` -> `Preparation` -> `In Progress` -> `Completed`).
 - **`admin`** — Everything manager can do + manage categories, view dashboard stats, change user roles.
 
 **Simple Step-by-Step Example:**

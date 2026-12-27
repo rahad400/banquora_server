@@ -39,11 +39,11 @@ Every API route in BANQUORA returns JSON in one of two simple shapes:
 | Categories | `GET` | `/api/categories` | Public | List all catering categories |
 | Categories | `POST` | `/api/categories` | Admin | Add a new category |
 | Categories | `DELETE` | `/api/categories/:id` | Admin | Delete a category |
-| Packages | `GET` | `/api/packages` | Public | List packages (filter by category, price `10-50`, search) |
-| Packages | `GET` | `/api/packages/:id` | Public | Get single package details |
-| Packages | `POST` | `/api/packages` | Manager / Admin | Create a new package (price tiers: 12, 20, 32, 45) |
-| Packages | `PATCH` | `/api/packages/:id` | Manager / Admin | Update package details |
-| Packages | `DELETE` | `/api/packages/:id` | Admin | Delete a package |
+| Services | `GET` | `/api/services` | Public | List services (filter by category, price `10-50`, search) |
+| Services | `GET` | `/api/services/:id` | Public | Get single service details |
+| Services | `POST` | `/api/services` | Manager / Admin | Create a new service (price tiers: 12, 20, 32, 45) |
+| Services | `PATCH` | `/api/services/:id` | Manager / Admin | Update service details |
+| Services | `DELETE` | `/api/services/:id` | Admin | Delete a service |
 | Bookings | `POST` | `/api/bookings` | Customer | Create booking (`BK-xxxx`, server calculates total) |
 | Bookings | `GET` | `/api/bookings` | Logged-in user | Customer sees own bookings; Manager/Admin sees all |
 | Bookings | `GET` | `/api/bookings/:id` | Logged-in user | Get one booking details |
@@ -52,19 +52,19 @@ Every API route in BANQUORA returns JSON in one of two simple shapes:
 | Payments | `POST` | `/api/payments/create-intent` | Customer | Start Stripe payment (ONLY when `Completed`) |
 | Payments | `POST` | `/api/payments/confirm` | Customer | Save Stripe payment result and mark Paid |
 | Payments | `GET` | `/api/payments/my` | Customer | View own payment history |
-| Reviews | `GET` | `/api/reviews` | Public | Get reviews (all or by `packageId`) |
-| Reviews | `POST` | `/api/reviews` | Customer | Add a review for a package |
+| Reviews | `GET` | `/api/reviews` | Public | Get reviews (all or by `serviceId`) |
+| Reviews | `POST` | `/api/reviews` | Customer | Add a review for a service |
 | Reviews | `DELETE` | `/api/reviews/:id` | Owner / Admin | Delete a review |
 | Admin | `GET` | `/api/admin/stats` | Admin | Dashboard totals (users, bookings, revenue) |
 | Admin | `GET` | `/api/admin/users` | Admin | List all users |
 | Admin | `PATCH` | `/api/admin/users/:id/role` | Admin | Change user role (`customer` / `manager` / `admin`) |
-| AI Assistant | `POST` | `/api/ai-assistant` | Public / Logged-in | Ask Gemini AI for menu & package suggestions |
+| AI Assistant | `POST` | `/api/ai-assistant` | Public / Logged-in | Ask Gemini AI for menu & service suggestions |
 
 ---
 
 ## Important Business Rules for Routes
 
-1. **Price Calculation:** Client sends `packageId` and `totalGuests`. Server looks up `pricePerPerson` from database and calculates `totalAmount = pricePerPerson * totalGuests`.
+1. **Price Calculation:** Client sends `serviceId` and `totalGuests`. Server looks up `pricePerPerson` from database and calculates `totalAmount = pricePerPerson * totalGuests`.
 2. **Price Filter:** Price tiers are USD **12, 20, 32, 45**. Filter range is **10 to 50**.
 3. **Booking Status Order:** `Pending` -> `Confirmed` -> `Preparation` -> `In Progress` -> `Completed`.
 4. **Cancel Rule:** Only bookings with status `Pending` can be cancelled.

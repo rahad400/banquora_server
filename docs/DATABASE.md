@@ -40,8 +40,8 @@ Stores catering event types (Wedding, Corporate, Birthday, Family Dinner).
 
 ---
 
-## 3. `packages` Collection
-Stores catering packages that customers can browse and book.
+## 3. `services` Collection
+Stores catering services that customers can browse and book.
 
 **Price Tier Rule:**
 - Standard tiers: **USD 12**, **20**, **32**, **45** per person.
@@ -50,7 +50,7 @@ Stores catering packages that customers can browse and book.
 ```json
 {
   "_id": "ObjectId",
-  "packageName": "Royal Banquet Package",
+  "serviceName": "Royal Banquet Service",
   "category": "Wedding Catering",
   "pricePerPerson": 32,
   "minGuests": 20,
@@ -81,8 +81,8 @@ Stores every catering order placed by a customer.
   "userId": "user_object_id",
   "customerName": "Rahim Ahmed",
   "customerEmail": "rahim@example.com",
-  "packageId": "package_object_id",
-  "packageName": "Royal Banquet Package",
+  "serviceId": "service_object_id",
+  "serviceName": "Royal Banquet Service",
   "pricePerPerson": 32,
   "totalGuests": 100,
   "totalAmount": 3200,
@@ -118,12 +118,12 @@ Stores Stripe payment records.
 ---
 
 ## 6. `reviews` Collection
-Stores customer ratings and comments for packages.
+Stores customer ratings and comments for services.
 
 ```json
 {
   "_id": "ObjectId",
-  "packageId": "package_object_id",
+  "serviceId": "service_object_id",
   "userId": "user_object_id",
   "customerName": "Rahim Ahmed",
   "rating": 5,

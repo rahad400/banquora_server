@@ -7,7 +7,7 @@ Built with **Express**, **MongoDB**, and **JWT**.
 
 - `index.js` — Starts the Express server, sets up CORS, and connects all routes.
 - `db.js` — Connects to MongoDB and gives access to the `banquora` database.
-- `routes/` — One file per feature (packages, bookings, payments, users, reviews, categories, admin, ai).
+- `routes/` — One file per feature (services, bookings, payments, users, reviews, categories, admin, ai).
 - `middleware/` — Checks login token (`checkLogin.js`) and user role (`checkRole.js`).
 - `utils/` — Small helper functions like sending clean responses (`sendResponse.js`).
 - `docs/` — Simple guides for APIs, database collections, auth flow, and build order.
