@@ -16,6 +16,7 @@ import { getDatabase } from "../db.js";
 import { checkLogin } from "../middleware/checkLogin.js";
 import { checkRole } from "../middleware/checkRole.js";
 import { sendSuccess, sendError } from "../utils/sendResponse.js";
+import { reconcileBookings } from "../utils/reconcilePayments.js";
 
 const bookingsRouter = express.Router();
 
@@ -214,6 +215,7 @@ bookingsRouter.get("/", checkLogin, async (req, res) => {
       .sort({ createdAt: -1 })
       .toArray();
 
+    await reconcileBookings(database, bookingList);
     const enrichedList = await addCustomerInfo(database, bookingList);
     return sendSuccess(res, enrichedList, 200);
   } catch (error) {
@@ -242,6 +244,7 @@ bookingsRouter.get("/:id", checkLogin, async (req, res) => {
       return sendError(res, "Access denied. You do not have permission", 403);
     }
 
+    await reconcileBookings(database, [booking]);
     const [enrichedBooking] = await addCustomerInfo(database, [booking]);
     return sendSuccess(res, enrichedBooking, 200);
   } catch (error) {

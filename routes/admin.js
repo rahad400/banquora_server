@@ -20,6 +20,7 @@ import { getDatabase } from "../db.js";
 import { checkLogin } from "../middleware/checkLogin.js";
 import { checkRole } from "../middleware/checkRole.js";
 import { sendSuccess, sendError } from "../utils/sendResponse.js";
+import { reconcileBookings, reconcilePaymentRecords } from "../utils/reconcilePayments.js";
 
 const adminRouter = express.Router();
 
@@ -47,6 +48,13 @@ adminRouter.get("/stats", async (req, res) => {
       .countDocuments({ role: "customer" });
     const totalServices = await db.collection("services").countDocuments({});
     const totalBookings = await db.collection("bookings").countDocuments({});
+
+    // Paid sync age, nahole revenue kom dekhabe
+    const completedUnpaid = await db
+      .collection("bookings")
+      .find({ bookingStatus: "Completed", paymentStatus: { $ne: "Paid" } })
+      .toArray();
+    await reconcileBookings(db, completedUnpaid);
 
     // Step 2: revenue = totalAmount of Paid bookings
     const paidBookings = await db
@@ -262,12 +270,16 @@ adminRouter.get("/bookings", async (req, res) => {
       filter.paymentStatus = paymentStatus;
     }
 
-    // Step 2: read
-    const bookingList = await db
+    // Step 2: read (filter chara pore reconcile, tarpor filter)
+    const allBookings = await db
       .collection("bookings")
-      .find(filter)
+      .find(status ? { bookingStatus: status } : {})
       .sort({ createdAt: -1 })
       .toArray();
+    await reconcileBookings(db, allBookings);
+    const bookingList = paymentStatus
+      ? allBookings.filter((b) => b.paymentStatus === paymentStatus)
+      : allBookings;
 
     return sendSuccess(res, bookingList);
   } catch (error) {
@@ -357,6 +369,7 @@ adminRouter.get("/transactions", async (req, res) => {
       .sort({ createdAt: -1 })
       .toArray();
 
+    await reconcilePaymentRecords(db, transactionList);
     return sendSuccess(res, transactionList);
   } catch (error) {
     console.error("Admin transactions error:", error);

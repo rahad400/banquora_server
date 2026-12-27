@@ -13,6 +13,7 @@ import { getDatabase } from "../db.js";
 import { checkLogin } from "../middleware/checkLogin.js";
 import { checkRole } from "../middleware/checkRole.js";
 import { sendSuccess, sendError } from "../utils/sendResponse.js";
+import { reconcileBookings } from "../utils/reconcilePayments.js";
 
 const dashboardRouter = express.Router();
 
@@ -37,6 +38,8 @@ dashboardRouter.get(
         .find({ customerId: req.user.userId })
         .sort({ createdAt: -1 })
         .toArray();
+
+      await reconcileBookings(db, bookingList);
 
       // Step 2 + 3: count and add up in one simple loop
       let pendingCount = 0;
@@ -102,6 +105,8 @@ dashboardRouter.get(
         .find({ managerId: req.user.userId })
         .sort({ createdAt: -1 })
         .toArray();
+
+      await reconcileBookings(db, bookingList);
 
       // Step 3 + 4: count and add up in one simple loop
       let pendingCount = 0;

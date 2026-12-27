@@ -21,6 +21,7 @@ import { getDatabase } from "../db.js";
 import { checkLogin } from "../middleware/checkLogin.js";
 import { checkRole } from "../middleware/checkRole.js";
 import { sendSuccess, sendError } from "../utils/sendResponse.js";
+import { reconcileBookings, reconcilePaymentRecords } from "../utils/reconcilePayments.js";
 
 const paymentsRouter = express.Router();
 
@@ -118,6 +119,9 @@ paymentsRouter.post(
           400
         );
       }
+
+      // Taka kata hoye thakle age Paid sync, tarpor duplicate block
+      await reconcileBookings(db, [booking]);
 
       if (booking.paymentStatus === "Paid") {
         return sendError(res, "This booking is already paid.", 409);
@@ -420,6 +424,7 @@ paymentsRouter.get("/my", checkLogin, checkRole(["customer"]), async (req, res) 
       .sort({ createdAt: -1 })
       .toArray();
 
+    await reconcilePaymentRecords(db, paymentList);
     return sendSuccess(res, paymentList);
   } catch (error) {
     console.error("My payments error:", error);
@@ -444,6 +449,8 @@ paymentsRouter.get(
         .find({ managerId: req.user.userId })
         .sort({ createdAt: -1 })
         .toArray();
+
+      await reconcilePaymentRecords(db, paymentList);
 
       // Total received = sum of Paid payments only
       let totalReceived = 0;
