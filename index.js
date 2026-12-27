@@ -23,7 +23,10 @@ import dashboardRouter from "./routes/dashboard.js";
 const app = express();
 
 // Step 4: Set up CORS (allow localhost:3000 and Vercel frontend with credentials)
-const allowedOrigins = ["http://localhost:3000"];
+const allowedOrigins = [
+  "http://localhost:3000",
+  "https://banquora-phi.vercel.app",
+];
 
 if (process.env.CLIENT_URL) {
   allowedOrigins.push(process.env.CLIENT_URL);
@@ -53,7 +56,19 @@ app.get("/", async (req, res) => {
   }
 });
 
-// Step 7: Connect route files
+// Step 7: Connect MongoDB before API routes.
+// On Vercel there is no long-running listen() server,
+// so each API request first makes sure the database is connected.
+app.use("/api", async (req, res, next) => {
+  try {
+    await connectDatabase();
+    next();
+  } catch (error) {
+    return sendError(res, "Database connection failed", 500);
+  }
+});
+
+// Step 8: Connect route files
 app.use("/api/users", usersRouter);
 app.use("/api/services", servicesRouter);
 app.use("/api/bookings", bookingsRouter);
@@ -64,7 +79,8 @@ app.use("/api/payments", paymentsRouter);
 app.use("/api/ai", aiRouter);
 app.use("/api/dashboard", dashboardRouter);
 
-// Step 7: Connect to MongoDB first, then start the server
+// Step 9: Start listening only on local computer.
+// Vercel uses the exported app directly, so listen() must not run there.
 const serverPort = process.env.PORT || 8000;
 
 async function startServer() {
@@ -80,4 +96,9 @@ async function startServer() {
   }
 }
 
-startServer();
+if (!process.env.VERCEL) {
+  startServer();
+}
+
+// Step 10: Export app for Vercel serverless deployment
+export default app;
