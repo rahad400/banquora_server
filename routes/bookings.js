@@ -47,7 +47,7 @@ function canSeeBooking(user, booking) {
 bookingsRouter.post(
   "/",
   checkLogin,
-  checkRole(["customer"]),
+  checkRole(["customer"], "Managers and admins cannot place bookings. Only customers can book catering packages."),
   async (req, res) => {
     try {
       // Step 1: Read inputs. NOTE: price/total from frontend is ignored.

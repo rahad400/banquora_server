@@ -4,7 +4,7 @@
 import { sendError } from "../utils/sendResponse.js";
 
 // Step 1: Return a middleware function that checks allowedRoles
-export function checkRole(allowedRoles) {
+export function checkRole(allowedRoles, deniedMessage) {
   return function verifyUserRole(req, res, next) {
     try {
       // Step 2: Make sure checkLogin ran first and set req.user
@@ -17,7 +17,7 @@ export function checkRole(allowedRoles) {
       const isAllowed = allowedRoles.includes(userRole);
 
       if (!isAllowed) {
-        return sendError(res, "Access denied. You do not have permission", 403);
+        return sendError(res, deniedMessage || "Access denied. You do not have permission", 403);
       }
 
       // Step 4: Role is allowed, move to the next handler
