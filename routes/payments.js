@@ -1,11 +1,324 @@
-// This file handles Stripe payments for completed bookings.
-// Endpoints: POST /api/payments/create-intent, POST /api/payments/confirm, GET /api/payments/my
+// This file handles payment AFTER the event is completed.
+// Assignment rules:
+//   - Pay only after manager marks the booking Completed
+//   - Full amount in one payment. No advance, no partial payment
+//   - Amount always comes from the booking in the database,
+//     never from the frontend
+//   - Nobody can mark Paid by hand. Paid is set only after
+//     this server verifies the payment with the gateway
+//
+// Endpoints:
+//   POST /api/payments/create-checkout-session -> customer starts payment
+//   POST /api/payments/verify                  -> server verifies payment
+//   GET  /api/payments/my                      -> customer payment history
+//   GET  /api/payments/manager                 -> manager received payments
+//
+// Secret key: STRIPE_SECRET_KEY in server .env (never in frontend/chat)
 
-/*
-Easy Logic Example (Step by Step):
-// Step 1: Find booking from database using bookingId
-// Step 2: Check if bookingStatus === "Completed" (payment ONLY after Completed!)
-// Step 3: Check if booking is not already paid (no advance/partial/manual paid)
-// Step 4: Create Stripe payment intent using server totalAmount
-// Step 5: Save payment record and mark booking paymentStatus = "Paid" after Stripe confirms
-*/
+import express from "express";
+import { ObjectId } from "mongodb";
+import { getDatabase } from "../db.js";
+import checkLogin from "../middleware/checkLogin.js";
+import checkRole from "../middleware/checkRole.js";
+import { sendSuccess, sendError } from "../utils/sendResponse.js";
+
+const paymentsRouter = express.Router();
+
+// Step helper: create the payment client only when a payment starts.
+// This way the server still runs before the secret key is added.
+async function getPaymentClient() {
+  const secretKey = process.env.STRIPE_SECRET_KEY;
+
+  if (!secretKey) {
+    return null;
+  }
+
+  const stripeModule = await import("stripe");
+  const Stripe = stripeModule.default;
+  return new Stripe(secretKey);
+}
+
+// ------------------------------------------------------------
+// POST /api/payments/create-checkout-session  (customer only)
+// Frontend sends: { bookingId }
+// Step 1: Find the booking, check it is this customer's booking
+// Step 2: Booking must be Completed and not Paid yet
+// Step 3: Create a checkout session with the database amount
+// Step 4: Save a Pending payment record, send the checkout URL
+// ------------------------------------------------------------
+paymentsRouter.post(
+  "/create-checkout-session",
+  checkLogin,
+  checkRole(["customer"]),
+  async (req, res) => {
+    try {
+      const { bookingId } = req.body;
+
+      if (!bookingId || !ObjectId.isValid(bookingId)) {
+        return sendError(res, "Valid bookingId is required.", 400);
+      }
+
+      const db = getDatabase();
+
+      // Step 1: find booking + owner check
+      const booking = await db
+        .collection("bookings")
+        .findOne({ _id: new ObjectId(bookingId) });
+
+      if (!booking) {
+        return sendError(res, "Booking not found.", 404);
+      }
+
+      if (booking.customerId !== req.user.userId) {
+        return sendError(res, "You can pay only for your own booking.", 403);
+      }
+
+      // Step 2: pay-after-completion rule + duplicate payment block
+      if (booking.bookingStatus !== "Completed") {
+        return sendError(
+          res,
+          "Payment is available only after the event is completed.",
+          400
+        );
+      }
+
+      if (booking.paymentStatus === "Paid") {
+        return sendError(res, "This booking is already paid.", 400);
+      }
+
+      const paymentClient = await getPaymentClient();
+      if (!paymentClient) {
+        return sendError(
+          res,
+          "Payment is not configured yet. Please contact support.",
+          500
+        );
+      }
+
+      // Step 3: amount from database booking only.
+      // Gateway wants cents, so $320 becomes 32000.
+      const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
+      const amountInCents = Math.round(booking.totalAmount * 100);
+
+      const session = await paymentClient.checkout.sessions.create({
+        mode: "payment",
+        line_items: [
+          {
+            price_data: {
+              currency: "usd",
+              product_data: {
+                name: booking.serviceName || "BANQUORA Catering",
+                description:
+                  "Full payment for completed catering event " +
+                  (booking.bookingId || ""),
+              },
+              unit_amount: amountInCents,
+            },
+            quantity: 1,
+          },
+        ],
+        customer_email: req.user.email,
+        metadata: {
+          bookingId: bookingId,
+          customerId: req.user.userId,
+        },
+        success_url:
+          clientUrl +
+          "/dashboard/customer/payments?session_id={CHECKOUT_SESSION_ID}",
+        cancel_url: clientUrl + "/dashboard/customer/bookings",
+      });
+
+      // Step 4: save Pending record. transactionId = session id (unique)
+      const paymentRecord = {
+        transactionId: session.id,
+        bookingId: bookingId,
+        bookingCode: booking.bookingId || "",
+        serviceId: booking.serviceId,
+        serviceName: booking.serviceName,
+        customerId: req.user.userId,
+        customerEmail: req.user.email,
+        managerId: booking.managerId || "",
+        managerEmail: booking.managerEmail || "",
+        amount: booking.totalAmount,
+        currency: "usd",
+        status: "Pending",
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      await db.collection("payments").insertOne(paymentRecord);
+
+      return sendSuccess(res, {
+        checkoutUrl: session.url,
+        transactionId: session.id,
+        amount: booking.totalAmount,
+      });
+    } catch (error) {
+      console.error("Create checkout session error:", error);
+      return sendError(res, "Could not start payment. Please try again.", 500);
+    }
+  }
+);
+
+// ------------------------------------------------------------
+// POST /api/payments/verify  (customer only)
+// Frontend sends: { sessionId } after returning from checkout.
+// Step 1: Ask the gateway directly: was this session paid?
+// Step 2: Check booking owner and amount match the database
+// Step 3: Mark payment record Paid + booking Paid (once only)
+// ------------------------------------------------------------
+paymentsRouter.post("/verify", checkLogin, checkRole(["customer"]), async (req, res) => {
+  try {
+    const { sessionId } = req.body;
+
+    if (!sessionId) {
+      return sendError(res, "sessionId is required.", 400);
+    }
+
+    const paymentClient = await getPaymentClient();
+    if (!paymentClient) {
+      return sendError(
+        res,
+        "Payment is not configured yet. Please contact support.",
+        500
+      );
+    }
+
+    const db = getDatabase();
+
+    // Step 1: verify with the gateway, never trust the frontend
+    const session = await paymentClient.checkout.sessions.retrieve(sessionId);
+
+    if (session.payment_status !== "paid") {
+      return sendError(res, "Payment is not completed yet.", 400);
+    }
+
+    const bookingId = session.metadata ? session.metadata.bookingId : "";
+
+    if (!bookingId || !ObjectId.isValid(bookingId)) {
+      return sendError(res, "Payment booking not found.", 400);
+    }
+
+    const booking = await db
+      .collection("bookings")
+      .findOne({ _id: new ObjectId(bookingId) });
+
+    if (!booking) {
+      return sendError(res, "Booking not found.", 404);
+    }
+
+    // Step 2: owner + amount check
+    if (booking.customerId !== req.user.userId) {
+      return sendError(res, "This payment belongs to another customer.", 403);
+    }
+
+    const expectedCents = Math.round(booking.totalAmount * 100);
+    if (session.amount_total !== expectedCents) {
+      return sendError(res, "Payment amount does not match the booking.", 400);
+    }
+
+    // Already verified before? Return success, change nothing twice.
+    if (booking.paymentStatus === "Paid") {
+      return sendSuccess(res, {
+        message: "Payment already verified.",
+        bookingId: bookingId,
+        paymentStatus: "Paid",
+      });
+    }
+
+    // Step 3: mark Paid in both places
+    await db.collection("payments").updateOne(
+      { transactionId: sessionId },
+      {
+        $set: {
+          status: "Paid",
+          paidAt: new Date(),
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    await db.collection("bookings").updateOne(
+      { _id: new ObjectId(bookingId) },
+      {
+        $set: {
+          paymentStatus: "Paid",
+          transactionId: sessionId,
+          paidAt: new Date(),
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    return sendSuccess(res, {
+      message: "Payment verified successfully.",
+      bookingId: bookingId,
+      paymentStatus: "Paid",
+      amount: booking.totalAmount,
+      transactionId: sessionId,
+    });
+  } catch (error) {
+    console.error("Verify payment error:", error);
+    return sendError(res, "Could not verify payment. Please try again.", 500);
+  }
+});
+
+// ------------------------------------------------------------
+// GET /api/payments/my  (customer only)
+// Customer payment history, newest first.
+// ------------------------------------------------------------
+paymentsRouter.get("/my", checkLogin, checkRole(["customer"]), async (req, res) => {
+  try {
+    const db = getDatabase();
+
+    const paymentList = await db
+      .collection("payments")
+      .find({ customerId: req.user.userId })
+      .sort({ createdAt: -1 })
+      .toArray();
+
+    return sendSuccess(res, paymentList);
+  } catch (error) {
+    console.error("My payments error:", error);
+    return sendError(res, "Could not load payments. Please try again.", 500);
+  }
+});
+
+// ------------------------------------------------------------
+// GET /api/payments/manager  (manager only)
+// Payments for this manager's packages, newest first.
+// ------------------------------------------------------------
+paymentsRouter.get(
+  "/manager",
+  checkLogin,
+  checkRole(["manager"]),
+  async (req, res) => {
+    try {
+      const db = getDatabase();
+
+      const paymentList = await db
+        .collection("payments")
+        .find({ managerId: req.user.userId })
+        .sort({ createdAt: -1 })
+        .toArray();
+
+      // Total received = sum of Paid payments only
+      let totalReceived = 0;
+      for (const payment of paymentList) {
+        if (payment.status === "Paid") {
+          totalReceived = totalReceived + (payment.amount || 0);
+        }
+      }
+
+      return sendSuccess(res, {
+        payments: paymentList,
+        totalReceived: totalReceived,
+      });
+    } catch (error) {
+      console.error("Manager payments error:", error);
+      return sendError(res, "Could not load payments. Please try again.", 500);
+    }
+  }
+);
+
+export default paymentsRouter;
