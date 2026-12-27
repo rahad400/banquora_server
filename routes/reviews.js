@@ -6,7 +6,7 @@
 //   PATCH  /api/reviews/:id            -> customer updates own review
 //   DELETE /api/reviews/:id            -> customer deletes own, admin deletes any
 //
-// Important rule: a review is allowed only after the event is Completed.
+// Important rule: a review is allowed only after the event is Completed and Paid.
 // One booking = one review. No fake reviews.
 
 import express from "express";
@@ -15,6 +15,7 @@ import { getDatabase } from "../db.js";
 import { checkLogin } from "../middleware/checkLogin.js";
 import { checkRole } from "../middleware/checkRole.js";
 import { sendSuccess, sendError } from "../utils/sendResponse.js";
+import { reconcileBookings } from "../utils/reconcilePayments.js";
 
 const reviewsRouter = express.Router();
 
@@ -127,11 +128,22 @@ reviewsRouter.post("/", checkLogin, checkRole(["customer"]), async (req, res) =>
       return sendError(res, "You can review only your own booking.", 403);
     }
 
-    // Step 3: event must be completed first
+    // Step 3: event must be completed AND paid first (no fake reviews).
+    // Payment record Paid kintu booking Unpaid thakle age sync kori.
+    await reconcileBookings(db, [booking]);
+
     if (booking.bookingStatus !== "Completed") {
       return sendError(
         res,
         "You can write a review only after the event is completed.",
+        400
+      );
+    }
+
+    if (booking.paymentStatus !== "Paid") {
+      return sendError(
+        res,
+        "You can write a review only after payment is completed.",
         400
       );
     }
