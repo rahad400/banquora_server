@@ -146,7 +146,7 @@ Never commit `.env` or share secret values.
 ```text
 PORT=
 MONGODB_URI=
-JWT_SECRET=
+BETTER_AUTH_URL=https://banquora-phi.vercel.app
 CLIENT_URL=
 GEMINI_API_KEY=
 STRIPE_SECRET_KEY=
@@ -154,7 +154,7 @@ STRIPE_SECRET_KEY=
 
 - `PORT` — server port (default 8000)
 - `MONGODB_URI` — MongoDB Atlas connection string
-- `JWT_SECRET` — long random secret for signing login tokens
+- `BETTER_AUTH_URL` — frontend URL; server verifies Better Auth JWT via its JWKS public key (no JWT_SECRET needed)
 - `CLIENT_URL` — frontend URL for CORS and payment return pages
 - `GEMINI_API_KEY` — Google Gemini key for the AI assistant (server only)
 - `STRIPE_SECRET_KEY` — Stripe test secret key (server only)

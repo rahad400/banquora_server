@@ -7,19 +7,17 @@ This guide explains how login, JWT tokens, and user roles work in simple words.
 ## 1. How Login & JWT Works (Simple Words)
 
 Think of a **JWT token** like an event entry pass:
-1. User sends `email` and `password` to `POST /api/users/login`.
-2. Server finds the user in the `users` collection and checks the password.
-3. If correct, server creates a signed JWT token containing `{ userId, email, role }` using `JWT_SECRET`.
-4. Server sends the token back to the frontend.
+1. User logs in with Better Auth on the frontend.
+2. Frontend asks Better Auth for a JWT (`GET /api/auth/token`) containing `{ sub, email, name, role }`.
+3. Better Auth signs the token with its own private key.
+4. Frontend saves the token in the browser.
 5. For every protected request (like booking or profile), the frontend sends that token in the header (`Authorization: Bearer <token>`) or cookie.
 
 **Simple Step-by-Step Example:**
 ```js
-// Step 1: Find user by email
-// Step 2: Compare password with saved passwordHash
-// Step 3: If wrong, return { success: false, message: "Invalid email or password" }
-// Step 4: Create JWT token with { userId, email, role }
-// Step 5: Return { success: true, data: { token, user } }
+// Step 1: Better Auth login on frontend
+// Step 2: Frontend gets JWT from /api/auth/token
+// Step 3: Frontend saves token as banquora_token
 ```
 
 ---
@@ -29,7 +27,7 @@ Think of a **JWT token** like an event entry pass:
 Before a protected route runs, `checkLogin` checks if the user has a valid pass:
 1. Read the token from the request.
 2. If there is no token, stop and return `401` (`{ success: false, message: "Please log in first" }`).
-3. Verify the token with `JWT_SECRET`.
+3. Verify the token with Better Auth JWKS public key (`/api/auth/jwks`) using `jose`. No `JWT_SECRET` needed.
 4. If invalid or expired, stop and return `401` (`{ success: false, message: "Invalid or expired token" }`).
 5. Save decoded info in `req.user` and call `next()`.
 
