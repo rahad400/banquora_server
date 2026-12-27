@@ -120,7 +120,27 @@ paymentsRouter.post(
       }
 
       if (booking.paymentStatus === "Paid") {
-        return sendError(res, "This booking is already paid.", 400);
+        return sendError(res, "This booking is already paid.", 409);
+      }
+
+      // Ekbar-i pay: payment record-e Paid thakleo notun checkout hobe na.
+      // Booking-e Paid bosano baki thakle ekhane sync kore block koro.
+      const paidRecord = await db
+        .collection("payments")
+        .findOne({ bookingId: bookingId, status: "Paid" });
+      if (paidRecord) {
+        await db.collection("bookings").updateOne(
+          { _id: new ObjectId(bookingId), paymentStatus: { $ne: "Paid" } },
+          {
+            $set: {
+              paymentStatus: "Paid",
+              transactionId: paidRecord.transactionId,
+              paidAt: paidRecord.paidAt || new Date(),
+              updatedAt: new Date(),
+            },
+          }
+        );
+        return sendError(res, "This booking is already paid.", 409);
       }
 
       const paymentClient = await getPaymentClient();
@@ -132,38 +152,87 @@ paymentsRouter.post(
         );
       }
 
+      // Double click / duita tab: ager checkout session open thakle
+      // notun session na baniye oitai ferot dao. Tai ek booking-e
+      // ek somoye ekta-i payable checkout thakbe.
+      const pendingRecord = await db
+        .collection("payments")
+        .find({ bookingId: bookingId, status: "Pending" })
+        .sort({ createdAt: -1 })
+        .limit(1)
+        .next();
+      if (pendingRecord) {
+        try {
+          const oldSession = await paymentClient.checkout.sessions.retrieve(
+            pendingRecord.transactionId
+          );
+          if (oldSession.payment_status === "paid") {
+            return sendError(
+              res,
+              "Payment already completed. Please refresh to see Paid status.",
+              409
+            );
+          }
+          if (oldSession.status === "open" && oldSession.url) {
+            return sendSuccess(res, {
+              checkoutUrl: oldSession.url,
+              transactionId: oldSession.id,
+              amount: booking.totalAmount,
+            });
+          }
+          // Expired session ar use hobe na, record bondho kore notun hobe.
+          await db.collection("payments").updateOne(
+            { transactionId: pendingRecord.transactionId },
+            { $set: { status: "Expired", updatedAt: new Date() } }
+          );
+        } catch {
+          // Purono session check na hole niche notun session hobe.
+        }
+      }
+
       // Step 3: amount from database booking only.
       // Gateway wants cents, so $320 becomes 32000.
       const clientUrl = getClientUrl(req);
       const amountInCents = Math.round(booking.totalAmount * 100);
 
-      const session = await paymentClient.checkout.sessions.create({
-        mode: "payment",
-        line_items: [
-          {
-            price_data: {
-              currency: "usd",
-              product_data: {
-                name: booking.serviceName || "BANQUORA Catering",
-                description:
-                  "Full payment for completed catering event " +
-                  (booking.bookingId || ""),
+      const attemptCount = await db
+        .collection("payments")
+        .countDocuments({ bookingId: bookingId });
+      const session = await paymentClient.checkout.sessions.create(
+        {
+          mode: "payment",
+          line_items: [
+            {
+              price_data: {
+                currency: "usd",
+                product_data: {
+                  name: booking.serviceName || "BANQUORA Catering",
+                  description:
+                    "Full payment for completed catering event " +
+                    (booking.bookingId || ""),
+                },
+                unit_amount: amountInCents,
               },
-              unit_amount: amountInCents,
+              quantity: 1,
             },
-            quantity: 1,
+          ],
+          customer_email: req.user.email,
+          metadata: {
+            bookingId: bookingId,
+            customerId: req.user.userId,
           },
-        ],
-        customer_email: req.user.email,
-        metadata: {
-          bookingId: bookingId,
-          customerId: req.user.userId,
+          success_url:
+            clientUrl +
+            "/dashboard/customer/payments/success?session_id={CHECKOUT_SESSION_ID}",
+          cancel_url: clientUrl + "/dashboard/customer/payments/cancel",
         },
-        success_url:
-          clientUrl +
-          "/dashboard/customer/payments/success?session_id={CHECKOUT_SESSION_ID}",
-        cancel_url: clientUrl + "/dashboard/customer/payments/cancel",
-      });
+        {
+          // Same booking + same attempt-e double request ashle
+          // gateway ekta-i session dibe, duita payment hobe na.
+          idempotencyKey:
+            "banquora-booking-" + bookingId + "-attempt-" + attemptCount,
+        }
+      );
 
       // Step 4: save Pending record. transactionId = session id (unique)
       const paymentRecord = {
@@ -183,7 +252,14 @@ paymentsRouter.post(
         updatedAt: new Date(),
       };
 
-      await db.collection("payments").insertOne(paymentRecord);
+      // Double request-e same session ashle record ekta-i thakbe.
+      await db
+        .collection("payments")
+        .updateOne(
+          { transactionId: session.id },
+          { $setOnInsert: paymentRecord },
+          { upsert: true }
+        );
 
       return sendSuccess(res, {
         checkoutUrl: session.url,
@@ -274,20 +350,10 @@ paymentsRouter.post("/verify", checkLogin, checkRole(["customer"]), async (req, 
       });
     }
 
-    // Step 3: mark Paid in both places
-    await db.collection("payments").updateOne(
-      { transactionId: sessionId },
-      {
-        $set: {
-          status: "Paid",
-          paidAt: new Date(),
-          updatedAt: new Date(),
-        },
-      }
-    );
-
-    await db.collection("bookings").updateOne(
-      { _id: new ObjectId(bookingId) },
+    // Step 3: ekbar-i Paid bosbe. Duita verify ek sathe ashle
+    // prothom-ta-i booking update korbe, dwitiyo-ta already verified pabe.
+    const bookingUpdate = await db.collection("bookings").updateOne(
+      { _id: new ObjectId(bookingId), paymentStatus: { $ne: "Paid" } },
       {
         $set: {
           paymentStatus: "Paid",
@@ -296,6 +362,38 @@ paymentsRouter.post("/verify", checkLogin, checkRole(["customer"]), async (req, 
           updatedAt: new Date(),
         },
       }
+    );
+
+    if (bookingUpdate.modifiedCount === 0) {
+      return sendSuccess(res, {
+        message: "Payment already verified.",
+        ...receipt,
+      });
+    }
+
+    await db.collection("payments").updateOne(
+      { transactionId: sessionId },
+      {
+        $set: {
+          status: "Paid",
+          paidAt: new Date(),
+          updatedAt: new Date(),
+        },
+        $setOnInsert: {
+          bookingId: bookingId,
+          bookingCode: booking.bookingId || "",
+          serviceId: booking.serviceId,
+          serviceName: booking.serviceName,
+          customerId: req.user.userId,
+          customerEmail: req.user.email,
+          managerId: booking.managerId || "",
+          managerEmail: booking.managerEmail || "",
+          amount: booking.totalAmount,
+          currency: "usd",
+          createdAt: new Date(),
+        },
+      },
+      { upsert: true }
     );
 
     return sendSuccess(res, {
