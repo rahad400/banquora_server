@@ -24,6 +24,43 @@ import { sendSuccess, sendError } from "../utils/sendResponse.js";
 
 const paymentsRouter = express.Router();
 
+// Live website address. Payment seshe customer ekhanei fire asbe.
+const LIVE_CLIENT_URL = "https://banquora-phi.vercel.app";
+const LOCAL_CLIENT_URL = "http://localhost:3000";
+
+// Step helper: payment success/cancel URL-er jonno thik website address nao.
+// CLIENT_URL env-e vul address (localhost / onno domain / seshe slash)
+// thakle payment seshe 404 ashto, tai ekhane check kore thik kora hoy.
+function getClientUrl(req) {
+  // Step 1: frontend jekhan theke call koreche, seta amader site hole setai nao
+  const requestOrigin = req.headers.origin;
+  if (requestOrigin === LIVE_CLIENT_URL || requestOrigin === LOCAL_CLIENT_URL) {
+    return requestOrigin;
+  }
+
+  // Step 2: env address check koro, sesher slash bad dao
+  const envUrl = (process.env.CLIENT_URL || "").trim().replace(/\/+$/, "");
+  const isProduction = Boolean(process.env.VERCEL) || process.env.NODE_ENV === "production";
+
+  if (envUrl) {
+    try {
+      const parsedUrl = new URL(envUrl);
+      const isLocalAddress =
+        parsedUrl.hostname === "localhost" || parsedUrl.hostname === "127.0.0.1";
+      // Production-e localhost ba vul domain thakle live site use koro
+      if (isProduction && (isLocalAddress || parsedUrl.hostname === "banquora.vercel.app")) {
+        return LIVE_CLIENT_URL;
+      }
+      return parsedUrl.origin;
+    } catch {
+      // Env address vul format hole niche fallback-e jabe
+    }
+  }
+
+  // Step 3: env na thakle production-e live, local-e localhost
+  return isProduction ? LIVE_CLIENT_URL : LOCAL_CLIENT_URL;
+}
+
 // Step helper: create the payment client only when a payment starts.
 // This way the server still runs before the secret key is added.
 async function getPaymentClient() {
@@ -97,7 +134,7 @@ paymentsRouter.post(
 
       // Step 3: amount from database booking only.
       // Gateway wants cents, so $320 becomes 32000.
-      const clientUrl = process.env.CLIENT_URL || "http://localhost:3000";
+      const clientUrl = getClientUrl(req);
       const amountInCents = Math.round(booking.totalAmount * 100);
 
       const session = await paymentClient.checkout.sessions.create({
@@ -125,7 +162,7 @@ paymentsRouter.post(
         success_url:
           clientUrl +
           "/dashboard/customer/payments/success?session_id={CHECKOUT_SESSION_ID}",
-        cancel_url: clientUrl + "/dashboard/customer/bookings",
+        cancel_url: clientUrl + "/dashboard/customer/payments/cancel",
       });
 
       // Step 4: save Pending record. transactionId = session id (unique)
