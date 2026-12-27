@@ -18,8 +18,8 @@
 import express from "express";
 import { ObjectId } from "mongodb";
 import { getDatabase } from "../db.js";
-import checkLogin from "../middleware/checkLogin.js";
-import checkRole from "../middleware/checkRole.js";
+import { checkLogin } from "../middleware/checkLogin.js";
+import { checkRole } from "../middleware/checkRole.js";
 import { sendSuccess, sendError } from "../utils/sendResponse.js";
 
 const paymentsRouter = express.Router();
