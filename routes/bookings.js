@@ -61,8 +61,24 @@ async function addCustomerInfo(database, bookings) {
         _id: new ObjectId(booking.customerId),
       });
     }
+    // Manager info — approved booking-e customer manager-ke contact korbe
+    let manager = null;
+    if (booking.managerEmail) {
+      manager = await usersCollection.findOne({
+        email: String(booking.managerEmail).toLowerCase(),
+      });
+    }
+    if (!manager && booking.managerId && ObjectId.isValid(booking.managerId)) {
+      manager = await usersCollection.findOne({
+        _id: new ObjectId(booking.managerId),
+      });
+    }
     result.push({
       ...booking,
+      managerName: manager?.fullName || manager?.name || "",
+      managerBusinessName: manager?.businessName || "",
+      managerBusinessEmail: manager?.businessEmail || booking.managerEmail || "",
+      managerPhone: manager?.phone || "",
       customerName:
         booking.customerName || customer?.fullName || booking.customerEmail,
       customerImage: customer?.imageUrl || customer?.image || "",
@@ -350,6 +366,65 @@ bookingsRouter.patch(
       return sendSuccess(res, updatedBooking, 200);
     } catch (error) {
       return sendError(res, "Failed to cancel booking: " + error.message, 500);
+    }
+  }
+);
+
+// Route 6: Edit a booking -> PATCH /api/bookings/:id/edit
+// Customer only, own booking only, shudhu Pending obosthay free edit.
+// Approved (Confirmed+) hole edit off — customer manager-ke contact korbe.
+// Total server abar hisab kore: pricePerPerson x totalGuests.
+bookingsRouter.patch(
+  "/:id/edit",
+  checkLogin,
+  checkRole(["customer"]),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { eventDate, totalGuests, eventLocation, notes, eventLat, eventLng } = req.body;
+      if (!isValidObjectId(id)) return sendError(res, "Invalid booking ID", 400);
+      const database = getDatabase();
+      const bookingsCollection = database.collection("bookings");
+      const booking = await bookingsCollection.findOne({ _id: new ObjectId(id) });
+      if (!booking) return sendError(res, "Booking not found", 404);
+      if (booking.customerId !== req.user.userId)
+        return sendError(res, "Access denied. You do not have permission", 403);
+      if (booking.bookingStatus !== "Pending")
+        return sendError(res, "This booking is already approved. Editing is off — please contact the manager to change it.", 400);
+      const guestCount = Number(totalGuests ?? booking.totalGuests);
+      if (Number.isNaN(guestCount) || guestCount < 1)
+        return sendError(res, "totalGuests must be a valid number", 400);
+      const parsedEventDate = new Date(eventDate ?? booking.eventDate);
+      if (Number.isNaN(parsedEventDate.getTime()))
+        return sendError(res, "eventDate must be a valid date", 400);
+      if (parsedEventDate < new Date())
+        return sendError(res, "eventDate cannot be in the past", 400);
+      // Guest limit service theke check
+      const service = await database.collection("services").findOne({ _id: new ObjectId(booking.serviceId) });
+      if (service && (guestCount < service.minGuests || guestCount > service.maxGuests))
+        return sendError(res, "Guest count must be between " + service.minGuests + " and " + service.maxGuests + " for this service", 400);
+      const lat = eventLat === undefined || eventLat === null ? booking.eventLat ?? null : Number(eventLat);
+      const lng = eventLng === undefined || eventLng === null ? booking.eventLng ?? null : Number(eventLng);
+      if ((lat !== null && (Number.isNaN(lat) || lat < -90 || lat > 90)) ||
+          (lng !== null && (Number.isNaN(lng) || lng < -180 || lng > 180)))
+        return sendError(res, "Invalid map location", 400);
+      const updatedBooking = await bookingsCollection.findOneAndUpdate(
+        { _id: new ObjectId(id) },
+        { $set: {
+            eventDate: parsedEventDate,
+            totalGuests: guestCount,
+            totalAmount: booking.pricePerPerson * guestCount,
+            eventLocation: eventLocation !== undefined ? String(eventLocation).trim() : booking.eventLocation,
+            notes: notes !== undefined ? String(notes).trim() : booking.notes,
+            eventLat: lat, eventLng: lng,
+            updatedAt: new Date(),
+        } },
+        { returnDocument: "after" }
+      );
+      const [enriched] = await addCustomerInfo(database, [updatedBooking]);
+      return sendSuccess(res, enriched, 200);
+    } catch (error) {
+      return sendError(res, "Failed to edit booking: " + error.message, 500);
     }
   }
 );
