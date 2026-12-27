@@ -218,6 +218,10 @@ dashboardRouter.patch("/profile", checkLogin, async (req, res) => {
       imageUrl,
       businessName,
       businessDescription,
+      businessEmail,
+      businessCoverUrl,
+      city,
+      country,
     } = req.body;
 
     const updateFields = { updatedAt: new Date() };
@@ -248,6 +252,18 @@ dashboardRouter.patch("/profile", checkLogin, async (req, res) => {
       }
       if (businessDescription !== undefined) {
         updateFields.businessDescription = businessDescription.trim();
+      }
+      if (businessEmail !== undefined) {
+        updateFields.businessEmail = businessEmail.trim();
+      }
+      if (businessCoverUrl !== undefined) {
+        updateFields.businessCoverUrl = businessCoverUrl.trim();
+      }
+      if (city !== undefined) {
+        updateFields.city = city.trim();
+      }
+      if (country !== undefined) {
+        updateFields.country = country.trim();
       }
     }
 
