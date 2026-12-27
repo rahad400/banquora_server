@@ -24,6 +24,25 @@ function isValidObjectId(id) {
   return ObjectId.isValid(id) && String(new ObjectId(id)) === id;
 }
 
+
+// Helper 3: Menu item clean kori, dish photo imageUrl name-e save hobe.
+function cleanMenuItems(menuItems) {
+  if (!Array.isArray(menuItems)) return null;
+  const cleanedItems = [];
+  for (const item of menuItems) {
+    if (!item || typeof item !== "object" || !String(item.name || "").trim()) {
+      return null;
+    }
+    cleanedItems.push({
+      name: String(item.name).trim(),
+      description: String(item.description || item.shortDescription || "").trim(),
+      category: String(item.category || "Main Course").trim(),
+      imageUrl: String(item.imageUrl || item.photo || "").trim(),
+    });
+  }
+  return cleanedItems;
+}
+
 // Route 1: List all services with optional filters -> GET /api/services
 servicesRouter.get("/", async (req, res) => {
   try {
@@ -189,6 +208,11 @@ servicesRouter.post(
         );
       }
 
+      const cleanedMenuItems = cleanMenuItems(menuItems ?? []);
+      if (!cleanedMenuItems) {
+        return sendError(res, "Each menu item must have a name", 400);
+      }
+
       // Step 2: Build the new service document
       const newService = {
         serviceName: serviceName.trim(),
@@ -196,7 +220,7 @@ servicesRouter.post(
         pricePerPerson: parsedPrice,
         minGuests: parsedMinGuests,
         maxGuests: parsedMaxGuests,
-        menuItems: Array.isArray(menuItems) ? menuItems : [],
+        menuItems: cleanedMenuItems,
         imageUrl: imageUrl ? imageUrl.trim() : "",
         description: description ? description.trim() : "",
         isAvailable: isAvailable !== undefined ? Boolean(isAvailable) : true,
@@ -309,10 +333,11 @@ servicesRouter.patch(
       }
 
       if (menuItems !== undefined) {
-        if (!Array.isArray(menuItems)) {
-          return sendError(res, "menuItems must be an array", 400);
+        const cleanedMenuItems = cleanMenuItems(menuItems);
+        if (!cleanedMenuItems) {
+          return sendError(res, "Each menu item must have a name", 400);
         }
-        updateFields.menuItems = menuItems;
+        updateFields.menuItems = cleanedMenuItems;
       }
 
       if (imageUrl !== undefined) {
