@@ -43,6 +43,35 @@ function canSeeBooking(user, booking) {
   return false;
 }
 
+
+// Helper 3: Booking-er sathe customer name/avatar jog koro.
+// Avatar photo thakle frontend photo dekhabe, na thakle initials.
+async function addCustomerInfo(database, bookings) {
+  const usersCollection = database.collection("users");
+  const result = [];
+  for (const booking of bookings) {
+    let customer = null;
+    if (booking.customerEmail) {
+      customer = await usersCollection.findOne({
+        email: String(booking.customerEmail).toLowerCase(),
+      });
+    }
+    if (!customer && booking.customerId && ObjectId.isValid(booking.customerId)) {
+      customer = await usersCollection.findOne({
+        _id: new ObjectId(booking.customerId),
+      });
+    }
+    result.push({
+      ...booking,
+      customerName:
+        booking.customerName || customer?.fullName || booking.customerEmail,
+      customerImage: customer?.imageUrl || customer?.image || "",
+      customerSince: customer?.createdAt || null,
+    });
+  }
+  return result;
+}
+
 // Route 1: Create a booking -> POST /api/bookings (Customer only)
 bookingsRouter.post(
   "/",
@@ -116,6 +145,7 @@ bookingsRouter.post(
         pricePerPerson: service.pricePerPerson,
         customerId: req.user.userId,
         customerEmail: req.user.email,
+        customerName: req.user.name || req.user.email,
         managerId: service.managerId || "",
         managerEmail: service.managerEmail || "",
         eventDate: parsedEventDate,
@@ -168,7 +198,8 @@ bookingsRouter.get("/", checkLogin, async (req, res) => {
       .sort({ createdAt: -1 })
       .toArray();
 
-    return sendSuccess(res, bookingList, 200);
+    const enrichedList = await addCustomerInfo(database, bookingList);
+    return sendSuccess(res, enrichedList, 200);
   } catch (error) {
     return sendError(res, "Failed to fetch bookings: " + error.message, 500);
   }
@@ -195,7 +226,8 @@ bookingsRouter.get("/:id", checkLogin, async (req, res) => {
       return sendError(res, "Access denied. You do not have permission", 403);
     }
 
-    return sendSuccess(res, booking, 200);
+    const [enrichedBooking] = await addCustomerInfo(database, [booking]);
+    return sendSuccess(res, enrichedBooking, 200);
   } catch (error) {
     return sendError(res, "Failed to fetch booking: " + error.message, 500);
   }
