@@ -20,6 +20,59 @@ function makeSlug(name) {
 }
 
 // ------------------------------------------------------------
+// Default categories: packages already use these 5 names, so the
+// categories collection should never stay empty. If it is empty
+// (first run), we save these 5 once. Admin can edit them later.
+// ------------------------------------------------------------
+const DEFAULT_CATEGORIES = [
+  {
+    name: "Wedding",
+    description: "Elegant wedding banquets and receptions.",
+    imageUrl: "https://i.ibb.co/pj0pm9fr/360a810fcd68.webp",
+  },
+  {
+    name: "Corporate",
+    description: "Business lunches, conferences and gala dinners.",
+    imageUrl: "https://i.ibb.co/pBvRYd1Y/739ffd0afbe2.webp",
+  },
+  {
+    name: "Birthday",
+    description: "Joyful birthday parties for every age.",
+    imageUrl: "https://i.ibb.co/YF9LVHwy/9737543ea5e8.webp",
+  },
+  {
+    name: "Outdoor",
+    description: "Garden, rooftop and open-air celebrations.",
+    imageUrl: "https://i.ibb.co/9mFfVX53/ac2923b2ac7d.webp",
+  },
+  {
+    name: "Family",
+    description: "Warm family dinners and holiday gatherings.",
+    imageUrl: "https://i.ibb.co/Q784n8Py/dcdbfa1e97bd.webp",
+  },
+];
+
+// Save the 5 default categories only when the collection is empty.
+async function seedDefaultCategories(db) {
+  const total = await db.collection("categories").countDocuments();
+  if (total > 0) return;
+
+  const now = new Date();
+  const docs = DEFAULT_CATEGORIES.map(function (category) {
+    return {
+      name: category.name,
+      slug: makeSlug(category.name),
+      description: category.description,
+      imageUrl: category.imageUrl,
+      createdAt: now,
+      updatedAt: now,
+    };
+  });
+  await db.collection("categories").insertMany(docs);
+}
+
+
+// ------------------------------------------------------------
 // GET /api/categories
 // Step 1: Read all categories from the "categories" collection
 // Step 2: Sort by name A to Z
@@ -28,6 +81,10 @@ function makeSlug(name) {
 categoriesRouter.get("/", async (req, res) => {
   try {
     const db = getDatabase();
+
+    // First run-e collection khali thakle 5ta default category bosbe.
+    await seedDefaultCategories(db);
+
     const categoryList = await db
       .collection("categories")
       .find({})
