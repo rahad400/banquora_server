@@ -1,6 +1,19 @@
 // Review theke package ar business rating hisab kori.
 // Review save holei porer read-e notun average dekhabe, alada update lagbe na.
 
+import { ObjectId } from "mongodb";
+
+// Review-e serviceId string ba ObjectId, duivabei thakte pare —
+// tai query-te duto form-i pathai, jeno kono review bad na jay.
+function idForms(idList) {
+  const forms = [];
+  for (const id of idList) {
+    forms.push(id);
+    if (ObjectId.isValid(id)) forms.push(new ObjectId(id));
+  }
+  return forms;
+}
+
 function roundRating(total, count) {
   if (!count) return 0;
   return Math.round((total / count) * 10) / 10;
@@ -17,7 +30,7 @@ export async function getManagerRating(db, managerId, managerEmail) {
 
   const reviewList = await db
     .collection("reviews")
-    .find({ serviceId: { $in: ownServiceIds } })
+    .find({ serviceId: { $in: idForms(ownServiceIds) } })
     .toArray();
   let total = 0;
   for (const review of reviewList) total = total + (Number(review.rating) || 0);
@@ -34,7 +47,7 @@ export async function addRatingsToServices(db, serviceList) {
   const serviceIds = serviceList.map((service) => String(service._id));
   const reviewList = await db
     .collection("reviews")
-    .find({ serviceId: { $in: serviceIds } })
+    .find({ serviceId: { $in: idForms(serviceIds) } })
     .toArray();
 
   // Package onujayi total ar count joma kori.
