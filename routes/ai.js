@@ -19,14 +19,60 @@ import { sendSuccess, sendError } from "../utils/sendResponse.js";
 const aiRouter = express.Router();
 
 // ------------------------------------------------------------
+// Helper: message theke event category bujha.
+// Frontend eventType pathale setai, na hole message-er word dekhe.
+// ------------------------------------------------------------
+function findEventCategory(message, eventType) {
+  const text = ((eventType || "") + " " + (message || "")).toLowerCase();
+  if (text.includes("wedding")) return "Wedding";
+  if (text.includes("corporate") || text.includes("office")) return "Corporate";
+  if (text.includes("birthday")) return "Birthday";
+  if (
+    text.includes("outdoor") ||
+    text.includes("picnic") ||
+    text.includes("garden") ||
+    text.includes("rooftop")
+  ) {
+    return "Outdoor";
+  }
+  if (text.includes("family")) return "Family";
+  return null;
+}
+
+// ------------------------------------------------------------
+// Helper: message theke guest count ar budget bujha.
+// Example: "100 guests", "budget $4000", "under 1000"
+// Frontend alada field pathale setai age use hobe.
+// ------------------------------------------------------------
+function findGuestCount(message) {
+  const match = String(message || "").match(/(\d+)\s*(guests?|people|persons?|pax)/i);
+  if (!match) return null;
+  const guests = Number(match[1]);
+  return guests > 0 ? guests : null;
+}
+
+function findBudget(message) {
+  const text = String(message || "");
+  const dollarMatch = text.match(/\$\s*(\d[\d,]*)/);
+  const plainMatch = text.match(
+    /(?:budget|under|within|max|up to)\s*(?:of\s*)?(\d[\d,]*)/i
+  );
+  const rawValue = dollarMatch ? dollarMatch[1] : plainMatch ? plainMatch[1] : null;
+  if (!rawValue) return null;
+  const budget = Number(rawValue.replaceAll(",", ""));
+  return budget > 0 ? budget : null;
+}
+
+// ------------------------------------------------------------
 // Helper: pick suitable packages from real database data.
 // Step 1: Start with available packages only
-// Step 2: If guests given, package guest range must fit
-// Step 3: If budget given, price x guests must fit the budget
-// Step 4: Cheapest first, maximum 3 recommendations
+// Step 2: Event category mile gele sei category age
+// Step 3: If guests given, package guest range must fit
+// Step 4: If budget given, price x guests must fit the budget
+// Step 5: Category match first, then cheapest, maximum 3
 // ------------------------------------------------------------
-function pickSuitablePackages(serviceList, guests, budget) {
-  let suitableList = serviceList;
+function pickSuitablePackages(serviceList, guests, budget, category) {
+  let suitableList = [...serviceList];
 
   if (guests) {
     suitableList = suitableList.filter(function (service) {
@@ -40,6 +86,17 @@ function pickSuitablePackages(serviceList, guests, budget) {
     suitableList = suitableList.filter(function (service) {
       return service.pricePerPerson * guests <= budget;
     });
+  }
+
+  // Category-r package thakle shudhu segulai recommend korbo.
+  // Na thakle sob category thekei best fit dekhabe (honest fallback).
+  if (category) {
+    const categoryList = suitableList.filter(function (service) {
+      return service.category === category;
+    });
+    if (categoryList.length > 0) {
+      suitableList = categoryList;
+    }
   }
 
   suitableList.sort(function (a, b) {
@@ -111,23 +168,27 @@ aiRouter.post("/chat", async (req, res) => {
       return sendError(res, "Message is too long. Please keep it shorter.", 400);
     }
 
-    const guestCount = guests ? Number(guests) : null;
-    const budgetAmount = budget ? Number(budget) : null;
+    // Frontend field na pathale message thekei bujhe nibo.
+    const guestCount = guests ? Number(guests) : findGuestCount(message);
+    const budgetAmount = budget ? Number(budget) : findBudget(message);
+    const eventCategory = findEventCategory(message, eventType);
 
     const db = getDatabase();
 
-    // Step 2: real packages only, available ones, maximum 20 for the prompt
+    // Step 2: real packages only, available ones.
+    // Catalog ekhon 50 package, tai sobgulai dekhe pick korbo.
     const serviceList = await db
       .collection("services")
       .find({ isAvailable: { $ne: false } })
-      .limit(20)
+      .limit(60)
       .toArray();
 
     // Step 3: suitable packages for this customer
     const recommendedList = pickSuitablePackages(
       serviceList,
       guestCount,
-      budgetAmount
+      budgetAmount,
+      eventCategory
     );
 
     // Small package summary for the frontend cards
@@ -157,10 +218,19 @@ aiRouter.post("/chat", async (req, res) => {
       });
     }
 
-    // Real package data as plain text for Gemini
+    // Real package data as plain text for Gemini.
+    // Recommended package gula age, jeno Gemini segulai bole.
+    // Baki catalog-o thakbe, kintu prompt choto rakhar jonno max 30.
+    const promptList = [
+      ...recommendedList,
+      ...serviceList.filter(function (service) {
+        return !recommendedList.includes(service);
+      }),
+    ].slice(0, 30);
+
     let packageText = "No packages are available right now.";
-    if (serviceList.length > 0) {
-      packageText = serviceList
+    if (promptList.length > 0) {
+      packageText = promptList
         .map(function (service) {
           return (
             "- " +
@@ -192,7 +262,7 @@ aiRouter.post("/chat", async (req, res) => {
       "Available packages:\n" +
       packageText +
       "\n\nCustomer details:\n" +
-      "Event type: " + (eventType || "not given") + "\n" +
+      "Event type: " + (eventCategory || eventType || "not given") + "\n" +
       "Guests: " + (guestCount || "not given") + "\n" +
       "Budget USD: " + (budgetAmount || "not given") + "\n" +
       "Preferences: " + (preferences || "not given") + "\n" +
@@ -212,12 +282,21 @@ aiRouter.post("/chat", async (req, res) => {
       },
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 600,
+        },
       }),
     });
 
     // Step 5: Gemini problem -> fallback answer, never a dead chat
     if (!geminiResponse.ok) {
-      console.error("Gemini request failed:", geminiResponse.status);
+      const errorText = await geminiResponse.text();
+      console.error(
+        "Gemini request failed:",
+        geminiResponse.status,
+        errorText.slice(0, 300)
+      );
       return sendSuccess(res, {
         reply: makeFallbackAnswer(recommendedList, guestCount),
         recommendedPackages: recommendedPackages,
