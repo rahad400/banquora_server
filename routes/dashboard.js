@@ -14,6 +14,7 @@ import { checkLogin } from "../middleware/checkLogin.js";
 import { checkRole } from "../middleware/checkRole.js";
 import { sendSuccess, sendError } from "../utils/sendResponse.js";
 import { reconcileBookings } from "../utils/reconcilePayments.js";
+import { getManagerRating } from "../utils/ratings.js";
 
 const dashboardRouter = express.Router();
 
@@ -195,6 +196,13 @@ dashboardRouter.get("/profile", checkLogin, async (req, res) => {
 
     if (!profile) {
       return sendError(res, "Profile not found.", 404);
+    }
+
+    // Manager hole business rating review theke hisab kore pathai.
+    if (profile.role === "manager") {
+      const rating = await getManagerRating(db, req.user.userId, profile.email);
+      profile.averageRating = rating.averageRating;
+      profile.totalReviews = rating.totalReviews;
     }
 
     return sendSuccess(res, profile);

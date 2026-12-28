@@ -7,6 +7,7 @@ import { getDatabase } from "../db.js";
 import { checkLogin } from "../middleware/checkLogin.js";
 import { checkRole } from "../middleware/checkRole.js";
 import { sendSuccess, sendError } from "../utils/sendResponse.js";
+import { addRatingsToServices } from "../utils/ratings.js";
 
 const servicesRouter = express.Router();
 
@@ -124,7 +125,8 @@ servicesRouter.get("/", async (req, res) => {
       .sort({ createdAt: -1 })
       .toArray();
 
-    // Step 4: Return { success: true, data: serviceList }
+    // Step 4: Review theke rating bosiye return kori
+    await addRatingsToServices(database, serviceList);
     return sendSuccess(res, serviceList, 200);
   } catch (error) {
     // Step 5: If error happens in catch, return { success: false, message: "..." }
@@ -149,6 +151,7 @@ servicesRouter.get("/:id", async (req, res) => {
       return sendError(res, "Service not found", 404);
     }
 
+    await addRatingsToServices(database, [service]);
     return sendSuccess(res, service, 200);
   } catch (error) {
     return sendError(res, "Failed to fetch service: " + error.message, 500);
