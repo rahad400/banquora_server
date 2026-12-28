@@ -31,8 +31,10 @@ const jwksByIssuer = new Map(
 );
 
 // Step 3: Better Auth user-ke server "users" collection-e mirror koro.
-// Admin/dashboard purano users collection pore, tai ekhane
-// name/email/role sync thakle sob page thik data pabe.
+// Role ar isActive-er asol source server DB.
+// Admin role change / deactivate DB-te hoy, tai existing user-er
+// role/isActive token diye overwrite korbo na.
+// Shudhu notun user prothombar ashle token-er role nibo.
 async function syncServerUser(payload) {
   const database = getDatabase();
   const usersCollection = database.collection("users");
@@ -49,13 +51,17 @@ async function syncServerUser(payload) {
       {
         $set: {
           fullName: payload.name || existingUser.fullName,
-          role: payload.role || existingUser.role || "customer",
           betterAuthId: payload.sub,
           updatedAt: new Date(),
         },
       }
     );
-    return existingUser._id.toString();
+    return {
+      userId: existingUser._id.toString(),
+      // DB-te role thakle setai final. Role na thakle token-er ta.
+      role: existingUser.role || payload.role || "customer",
+      isActive: existingUser.isActive,
+    };
   }
 
   // Notun user hole Better Auth id diyei save koro.
@@ -69,16 +75,28 @@ async function syncServerUser(payload) {
       $set: {
         fullName: payload.name || email.split("@")[0] || "User",
         email,
-        role: payload.role || "customer",
         betterAuthId: payload.sub,
         updatedAt: new Date(),
       },
-      $setOnInsert: { createdAt: new Date() },
+      // role/isActive shudhu prothom insert-e bosbe.
+      // Record age theke thakle admin-er deya role/isActive bodlabe na.
+      $setOnInsert: {
+        role: payload.role || "customer",
+        isActive: true,
+        createdAt: new Date(),
+      },
     },
     { upsert: true }
   );
 
-  return newUserId.toString();
+  // Save howa user pore nao, jate DB role/isActive-i use hoy.
+  const savedUser = await usersCollection.findOne({ _id: newUserId });
+
+  return {
+    userId: newUserId.toString(),
+    role: savedUser?.role || payload.role || "customer",
+    isActive: savedUser?.isActive,
+  };
 }
 
 // Step 4: Protected route-er age token check koro
@@ -108,14 +126,24 @@ export async function checkLogin(req, res, next) {
       audience: issuer,
     });
 
-    const userId = await syncServerUser(payload);
+    const serverUser = await syncServerUser(payload);
+
+    // Admin deactivate kore thakle login token thakleo dhukte parbe na.
+    if (serverUser.isActive === false) {
+      return sendError(
+        res,
+        "Your account has been deactivated. Please contact support.",
+        403
+      );
+    }
 
     // Route gula req.user.userId / email / role use kore.
+    // Role DB theke ashe, tai admin demote/promote sathe sathe kaj kore.
     req.user = {
-      userId,
+      userId: serverUser.userId,
       email: payload.email,
       name: payload.name,
-      role: payload.role || "customer",
+      role: serverUser.role,
     };
     return next();
   } catch (error) {

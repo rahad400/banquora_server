@@ -272,6 +272,20 @@ servicesRouter.patch(
         return sendError(res, "Service not found", 404);
       }
 
+      // Owner check: manager shudhu nijer package edit korte parbe.
+      // Admin sob package edit korte parbe.
+      // String() diye compare, jate id string/ObjectId holeo mile.
+      if (
+        req.user.role === "manager" &&
+        String(existingService.managerId) !== String(req.user.userId)
+      ) {
+        return sendError(
+          res,
+          "You can only edit your own packages",
+          403
+        );
+      }
+
       // Step 1: Collect only valid provided fields
       const {
         serviceName,
